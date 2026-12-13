@@ -9,7 +9,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
 [![Tests](https://github.com/zhongqi-nku/AgentDuet/actions/workflows/tests.yml/badge.svg)](https://github.com/zhongqi-nku/AgentDuet/actions/workflows/tests.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0-6366F1.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.2.0-6366F1.svg)](pyproject.toml)
 
 **English** | [简体中文](README_ZH.md) · [Architecture](docs/architecture.md) · [Development](docs/development.md) · [Examples](examples/multi_agent_debate.md)
 
@@ -63,7 +63,7 @@ you> /debate 3 How to stabilize autoregressive video generation?
 
 ---
 
-## 🚀 Core Capabilities (v0.1.0)
+## 🚀 Core Capabilities (v0.2.0)
 
 - **🎯 Unified Routing (`gemini,`, `codex,`, `both,`)** — Address a single agent or query both concurrently. Also supports `@gemini`, `agy,`, and Chinese punctuation (`gemini，...`).
 - **🧠 Three-Layer Context Manager** — Keeps a shared discussion transcript while preserving each agent's native CLI session (`--conversation` / `codex exec resume`). Only *unseen* delta turns are injected, preventing context duplication.
@@ -177,9 +177,10 @@ See [docs/development.md](docs/development.md) for environment variables and a s
 - [x] Three-layer shared context with delta injection and rolling compaction
 - [x] Persistent sessions: save, resume, fork, and Markdown export
 - [x] Structured multi-round Debate Engine (`/debate`)
+- [x] Autonomous goal-driven dialogue with Shared Blackboard & unattended/interactive modes (`/auto`)
 - [x] Mock-CLI automated test suite & GitHub Actions CI
-- [ ] Persistent protocol adapters via `agy acp` (ACP) and `codex app-server` *(v0.2)*
-- [ ] Full-screen Textual TUI with live token streaming *(v0.2)*
+- [ ] Persistent protocol adapters via `agy acp` (ACP) and `codex app-server` *(v0.3)*
+- [ ] Full-screen Textual TUI with live token streaming *(v0.3)*
 - [ ] Additional adapters (Claude Code, Gemini CLI, Orca bridge)
 
 ---

@@ -9,7 +9,7 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11%2B-3776AB?logo=python&logoColor=white)](https://www.python.org/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-22C55E.svg)](LICENSE)
 [![Tests](https://github.com/zhongqi-nku/AgentDuet/actions/workflows/tests.yml/badge.svg)](https://github.com/zhongqi-nku/AgentDuet/actions/workflows/tests.yml)
-[![Version](https://img.shields.io/badge/version-0.1.0-6366F1.svg)](pyproject.toml)
+[![Version](https://img.shields.io/badge/version-0.2.0-6366F1.svg)](pyproject.toml)
 
 [English](README.md) | **简体中文** · [架构设计](docs/architecture.md) · [开发指南](docs/development.md) · [使用示例](examples/multi_agent_debate.md)
 
@@ -61,7 +61,7 @@ you> /debate 3 如何稳定自回归视频生成？
 
 ---
 
-## 🚀 核心特性（v0.1.0）
+## 🚀 核心特性（v0.2.0）
 
 - **🎯 灵活路由**：支持 `gemini,`、`codex,`、`both,`、`@gemini`、别名 `agy,` 以及中文标点 `gemini，...`，随时切换单模型深挖或双模型并行。
 - **🧠 三层上下文管理**：维护全局共享对话记录（Shared Context），同时为每个 Agent 保留独立的原生 CLI 会话（`--conversation` / `codex exec resume`）与游标 `last_seen_turn_id`，只增量注入对方的新发言，**避免重复塞入历史上下文**。
@@ -171,9 +171,10 @@ pytest -q
 - [x] 三层共享上下文、增量注入与滚动压缩
 - [x] 会话保存、恢复、分叉与 Markdown 导出
 - [x] 多轮结构化 Debate Engine（`/debate`）
+- [x] 目标驱动的自主双 AI 对话 + 共享黑板 + 无人值守/人工介入双模式（`/auto`）
 - [x] Mock CLI 自动化测试与 GitHub Actions CI
-- [ ] 升级至 `agy acp`（ACP）与 `codex app-server` 持久流式协议 *(v0.2)*
-- [ ] 基于 Textual 的全屏流式终端 TUI *(v0.2)*
+- [ ] 升级至 `agy acp`（ACP）与 `codex app-server` 持久流式协议 *(v0.3)*
+- [ ] 基于 Textual 的全屏流式终端 TUI *(v0.3)*
 - [ ] 扩展更多适配器（Claude Code、Gemini CLI、Orca Bridge）
 
 ---
