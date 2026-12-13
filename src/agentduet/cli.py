@@ -15,7 +15,13 @@ from .adapters import (
     MockAdapter,
 )
 from .config import DuetConfig
-from .core import ConversationRouter, DebateEngine, RouteKind, SessionManager
+from .core import (
+    AutonomousDialogueEngine,
+    ConversationRouter,
+    DebateEngine,
+    RouteKind,
+    SessionManager,
+)
 from .ui import TerminalUI
 
 
@@ -70,6 +76,34 @@ def _parse_debate_args(args: list[str], fallback_rounds: int = 3) -> tuple[int, 
     return fallback_rounds, " ".join(args).strip()
 
 
+def _parse_auto_args(
+    args: list[str],
+    *,
+    default_turns: int = 6,
+    default_mode: str = "unattended",
+) -> tuple[str, int, str]:
+    """Parse `/auto [--interactive|-i|--unattended|-u] [max_turns] <goal>`."""
+    mode = default_mode
+    max_turns = default_turns
+    remaining = list(args)
+
+    while remaining:
+        head = remaining[0]
+        if head in ("--interactive", "-i"):
+            mode = "interactive"
+            remaining.pop(0)
+        elif head in ("--unattended", "-u"):
+            mode = "unattended"
+            remaining.pop(0)
+        elif head.isdigit():
+            max_turns = max(2, min(20, int(head)))
+            remaining.pop(0)
+        else:
+            break
+
+    return mode, max_turns, " ".join(remaining).strip()
+
+
 async def _run_interactive(
     session: SessionManager,
     router: ConversationRouter,
@@ -79,6 +113,7 @@ async def _run_interactive(
 ) -> int:
     display_names = {k: v.display_name for k, v in session.adapters.items()}
     debate_engine = DebateEngine(session)
+    auto_engine = AutonomousDialogueEngine(session)
     ui.banner(
         session_id=session.session_id,
         workspace=str(session.config.workspace),
@@ -156,6 +191,34 @@ async def _run_interactive(
             if cmd == "clear":
                 session.clear()
                 ui.info("Cleared conversation context and reset native agent sessions.")
+                continue
+            if cmd == "auto":
+                mode, max_turns, goal = _parse_auto_args(decision.args)
+                if not goal:
+                    ui.error("Usage: /auto [-i|-u] [max_turns] <goal>")
+                    continue
+
+                async def _ask_user(speaker: str, question: str) -> str:
+                    ui.info(f"\n[{speaker.upper()} asks you]: {question}")
+                    return await asyncio.to_thread(input, "your decision (Enter to defer)> ")
+
+                def _on_auto_turn(turn, bb) -> None:
+                    ui.show_response(turn.response, display_name=display_names.get(turn.speaker))
+                    ui.show_blackboard(turn, bb)
+
+                try:
+                    report = await auto_engine.run(
+                        goal,
+                        max_turns=max_turns,
+                        mode=mode,
+                        on_turn_start=ui.show_autonomous_turn_header,
+                        on_turn_complete=_on_auto_turn,
+                        on_need_user=_ask_user if mode == "interactive" else None,
+                    )
+                    ui.show_autonomous_report(report)
+                except KeyboardInterrupt:
+                    await session.interrupt_all()
+                    ui.info("Autonomous dialogue interrupted.")
                 continue
             if cmd == "debate":
                 rounds, topic = _parse_debate_args(decision.args)
@@ -240,6 +303,30 @@ def build_parser() -> argparse.ArgumentParser:
     debate_p.add_argument("--rounds", type=int, default=3, help="Number of rounds (default: 3).")
     debate_p.add_argument("topic", nargs="+", help="Debate topic.")
 
+    auto_p = sub.add_parser(
+        "auto",
+        help="Run an autonomous goal-driven agent-to-agent dialogue until convergence.",
+    )
+    auto_p.add_argument(
+        "--mode",
+        choices=("unattended", "interactive"),
+        default="unattended",
+        help="unattended (never pause) or interactive (ask user on NEED_USER).",
+    )
+    auto_p.add_argument(
+        "--max-turns",
+        type=int,
+        default=6,
+        help="Maximum turn budget before circuit-breaking (default: 6).",
+    )
+    auto_p.add_argument(
+        "--output",
+        type=Path,
+        default=None,
+        help="Optional Markdown file path to write the final converged conclusion.",
+    )
+    auto_p.add_argument("goal", nargs="+", help="Target goal / acceptance criteria.")
+
     sub.add_parser("sessions", help="List saved sessions.")
     sub.add_parser("doctor", help="Check availability of backing agent CLIs.")
 
@@ -288,6 +375,35 @@ def main(argv: list[str] | None = None) -> int:
         for resp in responses:
             ui.show_response(resp, display_name=display_names.get(resp.agent))
         return 0 if all(r.ok for r in responses) else 1
+
+    if args.subcommand == "auto":
+        goal = " ".join(args.goal)
+        display_names = {k: v.display_name for k, v in adapters.items()}
+        engine = AutonomousDialogueEngine(session)
+
+        async def _cli_ask_user(speaker: str, question: str) -> str:
+            ui.info(f"\n[{speaker.upper()} asks you]: {question}")
+            return await asyncio.to_thread(input, "your decision (Enter to defer)> ")
+
+        def _on_auto_turn(turn, bb) -> None:
+            ui.show_response(turn.response, display_name=display_names.get(turn.speaker))
+            ui.show_blackboard(turn, bb)
+
+        report = asyncio.run(
+            engine.run(
+                goal,
+                max_turns=args.max_turns,
+                mode=args.mode,
+                on_turn_start=ui.show_autonomous_turn_header,
+                on_turn_complete=_on_auto_turn,
+                on_need_user=_cli_ask_user if args.mode == "interactive" else None,
+                output_path=args.output,
+            )
+        )
+        ui.show_autonomous_report(report)
+        if args.output:
+            ui.info(f"Saved conclusion to {args.output}")
+        return 0 if report.stop_reason != "failed" else 1
 
     if args.subcommand == "debate":
         topic = " ".join(args.topic)

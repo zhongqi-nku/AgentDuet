@@ -68,6 +68,7 @@ you> /debate 3 How to stabilize autoregressive video generation?
 - **🎯 Unified Routing (`gemini,`, `codex,`, `both,`)** — Address a single agent or query both concurrently. Also supports `@gemini`, `agy,`, and Chinese punctuation (`gemini，...`).
 - **🧠 Three-Layer Context Manager** — Keeps a shared discussion transcript while preserving each agent's native CLI session (`--conversation` / `codex exec resume`). Only *unseen* delta turns are injected, preventing context duplication.
 - **⚡ True Parallelism & Fault Isolation** — `both,` and `/debate` execute concurrently via `asyncio.gather`. If one CLI times out or fails authentication, the peer agent's response is still preserved and displayed cleanly.
+- **🤖 Autonomous Goal-Driven Dialogue (`/auto`)** — Give a goal and let Gemini & Codex converse turn-by-turn via an inline-updated **Shared Blackboard** (`Agreed`, `Open Issues`, `Current Draft`) with automatic convergence detection and stagnation circuit-breaking. Supports both `--mode unattended` (hands-off) and `--mode interactive` (pause when an agent asks `NEED_USER`).
 - **🗣️ Structured Debate Engine (`/debate`)** — Automates **Round 1 (Independent Proposals)** → **Round 2 (Cross-Critique citing peer claims)** → **Round 3 (Rebuttal & Convergence)** → **Coordinator Synthesis**.
 - **💾 Persistent Sessions** — Atomic JSON persistence with `/sessions`, `/resume`, `/fork` (conversation branching), `/compact` (rolling summary), and `/export` (Markdown report).
 - **🧪 Zero-Account Demo & CI** — Try the full workflow offline with `agentduet --demo`, and run the complete mock-CLI test suite via `pytest`.
@@ -133,6 +134,7 @@ agentduet --session <session_id>
 | `gemini, <msg>` / `@gemini <msg>` | Send to Gemini (Antigravity CLI) with shared context |
 | `codex, <msg>` / `@codex <msg>` | Send to Codex (Codex CLI) with shared context |
 | `both, <msg>` / `@both <msg>` | Query both agents **in parallel** |
+| `/auto [-u\|-i] [N] <goal>` | Autonomous ping-pong dialogue until converged (`-u` unattended / `-i` interactive) |
 | `/debate [rounds] <topic>` | Run structured multi-round debate (default: `3` rounds) |
 | `/agents` | Show CLI health, native session IDs, and sync cursors |
 | `/history` | Display shared conversation turns |
@@ -149,6 +151,8 @@ agentduet ask gemini "Explain this module's concurrency model"
 agentduet ask codex "Find edge cases in the session persistence layer"
 agentduet ask both "Compare two caching designs for streaming audio"
 agentduet debate --rounds 3 "How to stabilize autoregressive video generation?"
+agentduet auto --mode unattended --max-turns 6 --output ./design.md "Design a low-latency streaming cache"
+agentduet auto --mode interactive --max-turns 6 "Choose quantization vs latency trade-offs"
 agentduet sessions
 ```
 

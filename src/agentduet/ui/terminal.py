@@ -5,6 +5,8 @@ from __future__ import annotations
 from typing import Iterable
 
 from ..adapters.base import AdapterHealth, AgentResponse
+from ..core.autonomous import AutonomousReport, AutonomousTurn
+from ..core.blackboard import SharedBlackboard
 from ..core.context import ConversationTurn
 from ..core.debate import DebateReport, DebateRound
 from ..storage.history import SessionRecord
@@ -49,7 +51,7 @@ class TerminalUI:
             f"Workspace: {workspace}\n"
             f"Agents:    {', '.join(a.upper() for a in agents)}\n"
             "Routing:   gemini, <msg>  |  codex, <msg>  |  both, <msg>\n"
-            "Commands:  /debate [rounds] <topic>  |  /sessions  |  /resume <id>  |  /help  |  /quit"
+            "Commands:  /auto [opts] <goal>  |  /debate [rounds] <topic>  |  /sessions  |  /help"
         )
         if self._rich and self._console:
             self._console.print(
@@ -138,6 +140,43 @@ class TerminalUI:
             print(report.synthesis)
             print("=" * 40)
 
+    def show_autonomous_turn_header(self, turn_number: int, speaker: str, role: str) -> None:
+        title = f"Autonomous Turn {turn_number} · {speaker.upper()} ({role})"
+        if self._rich and self._console:
+            self._console.rule(f"[bold blue]{title}[/bold blue]")
+        else:
+            print(f"\n=== {title} ===")
+
+    def show_blackboard(self, turn: AutonomousTurn, blackboard: SharedBlackboard) -> None:
+        status = turn.state_update.status
+        body = (
+            f"Status: {status}  ·  Agreed: {len(blackboard.agreed)}  ·  "
+            f"Open Issues: {len(blackboard.open_issues)}  ·  Rev: {blackboard.revision}"
+        )
+        if blackboard.open_issues:
+            body += "\nOpen: " + " | ".join(blackboard.open_issues[:3])
+        if self._rich and self._console:
+            self._console.print(
+                Panel(body, title="[dim]Shared Blackboard[/dim]", border_style="dim")
+            )
+        else:
+            print(f"[Blackboard] {body}")
+
+    def show_autonomous_report(self, report: AutonomousReport) -> None:
+        title = f"AUTONOMOUS CONCLUSION ({report.stop_reason.upper()} · {report.mode})"
+        if self._rich and self._console:
+            self._console.print(
+                Panel(
+                    Markdown(report.final_summary),
+                    title=f"[bold magenta]{title}[/bold magenta]",
+                    border_style="magenta",
+                )
+            )
+        else:
+            print(f"\n=== {title} ===")
+            print(report.final_summary)
+            print("=" * 40)
+
     def show_health(self, checks: Iterable[AdapterHealth]) -> None:
         items = list(checks)
         if self._rich and self._console:
@@ -210,6 +249,8 @@ class TerminalUI:
             "  both, <msg>               Send to BOTH concurrently\n"
             "  @gemini / @codex / @both  Alternate mention syntax (also supports Chinese '，' / '：')\n\n"
             "Commands:\n"
+            "  /auto [-i|-u] [N] <goal>  Autonomous ping-pong dialogue until converged\n"
+            "                            (-u unattended [default], -i interactive ask-user)\n"
             "  /debate [rounds] <topic>  Run structured multi-round debate (default: 3 rounds)\n"
             "  /agents                   Check agent CLI health & native session IDs\n"
             "  /history                  Show shared conversation turns\n"

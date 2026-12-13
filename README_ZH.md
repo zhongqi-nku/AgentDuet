@@ -66,6 +66,7 @@ you> /debate 3 如何稳定自回归视频生成？
 - **🎯 灵活路由**：支持 `gemini,`、`codex,`、`both,`、`@gemini`、别名 `agy,` 以及中文标点 `gemini，...`，随时切换单模型深挖或双模型并行。
 - **🧠 三层上下文管理**：维护全局共享对话记录（Shared Context），同时为每个 Agent 保留独立的原生 CLI 会话（`--conversation` / `codex exec resume`）与游标 `last_seen_turn_id`，只增量注入对方的新发言，**避免重复塞入历史上下文**。
 - **⚡ 真并行与故障隔离**：`both,` 与 `/debate` 使用 `asyncio.gather` 并发调用；某个 CLI 超时或认证失效时，另一个模型的结果依然正常返回并保存。
+- **🤖 目标驱动的自主双 AI 对话（`/auto`）**：你只给目标，Gemini 与 Codex 通过每轮顺手更新的 **共享黑板（Shared Blackboard：`Agreed` / `Open Issues` / `Current Draft`）** 一来一回接力讨论，达成共识自动停机并触发防死循环熔断；支持 **`unattended` 全程无人值守** 和 **`interactive` 遇分歧暂停询问人类** 两种模式。
 - **🗣️ 多轮结构化辩论（Debate Engine）**：`/debate 3 <议题>` 自动完成 **Round 1 独立提案 → Round 2 交叉质疑（显式引用对方论点）→ Round 3 回应收敛 → Coordinator 综合报告**。
 - **💾 会话持久化与分支**：支持 `/sessions`、`/resume` 恢复、`/fork` 对话分支、`/compact` 滚动压缩以及 `/export` 导出 Markdown 报告。
 - **🧪 零账号体验与自动化测试**：使用 `agentduet --demo` 可离线体验全部交互；内置 Mock CLI 测试套件，无需付费账号即可通过 `pytest`。
@@ -129,6 +130,7 @@ agentduet --session <session_id>
 | `gemini, <消息>` / `gemini，<消息>` | 指定发送给 Gemini（自动携带共享上下文） |
 | `codex, <消息>` / `@codex <消息>` | 指定发送给 Codex（自动携带共享上下文） |
 | `both, <消息>` / `@both <消息>` | **并行**发给两个 Agent |
+| `/auto [-u\|-i] [轮数] <目标>` | 启动自主双 AI 接力对话直至收敛（`-u` 无人值守 / `-i` 遇关键分歧问你） |
 | `/debate [轮数] <议题>` | 启动多轮结构化交叉辩论（默认 3 轮） |
 | `/agents` | 查看各 CLI 状态、原生会话 ID 与同步游标 |
 | `/history` | 查看共享对话历史 |
@@ -145,6 +147,8 @@ agentduet ask gemini "分析这个模块的并发模型"
 agentduet ask codex "检查会话持久化层的边界条件"
 agentduet ask both "对比两种流式音频缓存方案的优缺点"
 agentduet debate --rounds 3 "如何稳定自回归视频生成？"
+agentduet auto --mode unattended --max-turns 6 --output ./design.md "设计一套低延迟流式缓存方案"
+agentduet auto --mode interactive --max-turns 6 "权衡量化精度与首帧延迟"
 agentduet sessions
 ```
 

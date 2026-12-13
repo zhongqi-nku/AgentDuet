@@ -58,12 +58,15 @@ class MockAdapter(AgentAdapter):
         if not self._native_session_id:
             self._native_session_id = session_id or f"mock-{self.name}-{uuid.uuid4().hex[:8]}"
 
-        last_line = [ln.strip() for ln in message.splitlines() if ln.strip()][-1]
-        prefix = f"[{self.persona}] " if self.persona else ""
-        reply = (
-            f"{prefix}{self.name.capitalize()} perspective on: {last_line[:160]}\n"
-            f"- Key point: analyzed within shared context (native session {self._native_session_id})."
-        )
+        if "[Autonomous Dialogue" in message:
+            reply = self._autonomous_demo_reply(message)
+        else:
+            last_line = [ln.strip() for ln in message.splitlines() if ln.strip()][-1]
+            prefix = f"[{self.persona}] " if self.persona else ""
+            reply = (
+                f"{prefix}{self.name.capitalize()} perspective on: {last_line[:160]}\n"
+                f"- Key point: analyzed within shared context (native session {self._native_session_id})."
+            )
         return AgentResponse(
             agent=self.name,
             text=reply,
@@ -71,6 +74,60 @@ class MockAdapter(AgentAdapter):
             duration_seconds=time.perf_counter() - started,
             ok=True,
         )
+
+    def _autonomous_demo_reply(self, prompt: str) -> str:
+        import json
+        import re
+
+        m = re.search(r"Turn (\d+)/(\d+)", prompt)
+        turn = int(m.group(1)) if m else len(self.received_prompts)
+        if turn == 1:
+            body = (
+                f"Initial architecture proposal from {self.name.upper()}: "
+                "use a bounded ring buffer with a shared blackboard state snapshot."
+            )
+            state = {
+                "status": "CONTINUE",
+                "agreed": ["Use bounded context with shared blackboard"],
+                "open_issues": ["How to handle backpressure and failure fallback?"],
+                "draft_summary": "Ring-buffer streaming pipeline with shared blackboard state.",
+                "user_question": None,
+            }
+        elif turn == 2:
+            body = (
+                f"{self.name.upper()} audit: ring buffer is solid, but we must add explicit "
+                "circuit-breaker timeouts and atomic persistence on fallback."
+            )
+            state = {
+                "status": "CONTINUE",
+                "agreed": [
+                    "Use bounded context with shared blackboard",
+                    "Add circuit-breaker timeouts and atomic fallback",
+                ],
+                "open_issues": ["Confirm final acceptance checklist"],
+                "draft_summary": "Bounded ring-buffer pipeline + circuit-breaker timeouts + atomic fallback.",
+                "user_question": None,
+            }
+        else:
+            body = (
+                f"{self.name.upper()} verification: all open issues are resolved. "
+                "The converged architecture is ready for implementation."
+            )
+            state = {
+                "status": "CONVERGED",
+                "agreed": [
+                    "Use bounded context with shared blackboard",
+                    "Add circuit-breaker timeouts and atomic fallback",
+                    "Verify with automated unit and fault-isolation tests",
+                ],
+                "open_issues": [],
+                "draft_summary": (
+                    "Bounded ring-buffer pipeline with shared blackboard state, "
+                    "circuit-breaker timeouts, atomic fallback, and automated fault-isolation tests."
+                ),
+                "user_question": None,
+            }
+        return f"{body}\n\n```agentduet_state\n{json.dumps(state, indent=2)}\n```"
 
     async def interrupt(self) -> None:
         return None
