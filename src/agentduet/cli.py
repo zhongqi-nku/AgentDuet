@@ -24,6 +24,14 @@ from .core import (
 )
 from .ui import TerminalUI
 
+try:
+    from prompt_toolkit import PromptSession as _PromptSession
+
+    _HAS_PROMPT_TOOLKIT = True
+except ImportError:  # pragma: no cover - fallback when prompt_toolkit not installed
+    _PromptSession = None
+    _HAS_PROMPT_TOOLKIT = False
+
 
 def build_adapters(config: DuetConfig) -> dict[str, AgentAdapter]:
     """Instantiate configured adapters (or deterministic mocks in `--demo` mode)."""
@@ -114,6 +122,7 @@ async def _run_interactive(
     display_names = {k: v.display_name for k, v in session.adapters.items()}
     debate_engine = DebateEngine(session)
     auto_engine = AutonomousDialogueEngine(session)
+    pt_session = _PromptSession() if (_HAS_PROMPT_TOOLKIT and sys.stdin.isatty()) else None
     ui.banner(
         session_id=session.session_id,
         workspace=str(session.config.workspace),
@@ -123,7 +132,10 @@ async def _run_interactive(
 
     while True:
         try:
-            raw = await asyncio.to_thread(input, "\nyou> ")
+            if pt_session is not None:
+                raw = await pt_session.prompt_async("\nyou> ")
+            else:
+                raw = await asyncio.to_thread(input, "\nyou> ")
         except EOFError:
             session.save()
             ui.info("Session saved. Goodbye.")
@@ -135,6 +147,15 @@ async def _run_interactive(
         decision = router.route(raw)
         if decision.kind == RouteKind.EMPTY:
             continue
+
+        # Friendly guard: catch users typing `auto -u ...` or `debate 3 ...` without `/`
+        if (
+            decision.kind == RouteKind.AGENT
+            and not decision.explicit
+            and decision.message.lower().startswith(("auto -u", "auto -i", "auto --", "debate "))
+        ):
+            decision = router.route("/" + decision.message)
+            ui.info(f"(Tip: slash commands start with '/'; running /{decision.command} ...)")
 
         if decision.kind == RouteKind.COMMAND:
             cmd = decision.command
@@ -191,6 +212,13 @@ async def _run_interactive(
             if cmd == "clear":
                 session.clear()
                 ui.info("Cleared conversation context and reset native agent sessions.")
+                continue
+            if cmd == "default":
+                if not decision.args or router.resolve_target_token(decision.args[0]) is None:
+                    ui.error("Usage: /default gemini|codex|both")
+                    continue
+                router.default_target = decision.args[0].lower()
+                ui.info(f"Default target switched to: {router.default_target.upper()}")
                 continue
             if cmd == "auto":
                 mode, max_turns, goal = _parse_auto_args(decision.args)
@@ -257,6 +285,29 @@ async def _run_interactive(
             ui.show_response(resp, display_name=display_names.get(resp.agent))
 
 
+def _read_prompt_if_missing(parts: list[str], *, label: str) -> str:
+    """Use inline CLI text if provided, else read from piped stdin or interactive prompt."""
+    inline = " ".join(parts).strip()
+    if inline:
+        return inline
+    if not sys.stdin.isatty():
+        return sys.stdin.read().strip()
+    print(f"请输入{label}（支持超长文本与多行粘贴，连续按两次回车开始执行）：", flush=True)
+    pt_session = _PromptSession() if _HAS_PROMPT_TOOLKIT else None
+    lines: list[str] = []
+    while True:
+        try:
+            prompt_str = "> " if not lines else "  "
+            line = pt_session.prompt(prompt_str) if pt_session is not None else input(prompt_str)
+        except EOFError:
+            break
+        if line == "" and lines:
+            break
+        if line or lines:
+            lines.append(line)
+    return "\n".join(lines).strip()
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="agentduet",
@@ -297,11 +348,11 @@ def build_parser() -> argparse.ArgumentParser:
 
     ask_p = sub.add_parser("ask", help="Send a one-shot prompt to gemini, codex, or both.")
     ask_p.add_argument("target", help="Target agent: gemini | codex | both")
-    ask_p.add_argument("prompt", nargs="+", help="Prompt text.")
+    ask_p.add_argument("prompt", nargs="*", help="Prompt text (optional; prompts interactively if omitted).")
 
     debate_p = sub.add_parser("debate", help="Run a structured multi-agent debate.")
     debate_p.add_argument("--rounds", type=int, default=3, help="Number of rounds (default: 3).")
-    debate_p.add_argument("topic", nargs="+", help="Debate topic.")
+    debate_p.add_argument("topic", nargs="*", help="Debate topic (optional; prompts interactively if omitted).")
 
     auto_p = sub.add_parser(
         "auto",
@@ -325,7 +376,11 @@ def build_parser() -> argparse.ArgumentParser:
         default=None,
         help="Optional Markdown file path to write the final converged conclusion.",
     )
-    auto_p.add_argument("goal", nargs="+", help="Target goal / acceptance criteria.")
+    auto_p.add_argument(
+        "goal",
+        nargs="*",
+        help="Target goal / acceptance criteria (optional; prompts interactively if omitted).",
+    )
 
     sub.add_parser("sessions", help="List saved sessions.")
     sub.add_parser("doctor", help="Check availability of backing agent CLIs.")
@@ -369,7 +424,10 @@ def main(argv: list[str] | None = None) -> int:
         if not targets:
             ui.error(f"Unknown target '{args.target}'. Choose gemini, codex, or both.")
             return 2
-        prompt = " ".join(args.prompt)
+        prompt = _read_prompt_if_missing(args.prompt, label="提问内容")
+        if not prompt:
+            ui.error("No prompt provided.")
+            return 2
         responses = asyncio.run(session.ask(targets, prompt))
         display_names = {k: v.display_name for k, v in adapters.items()}
         for resp in responses:
@@ -377,7 +435,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if all(r.ok for r in responses) else 1
 
     if args.subcommand == "auto":
-        goal = " ".join(args.goal)
+        goal = _read_prompt_if_missing(args.goal, label="你的目标与需求")
+        if not goal:
+            ui.error("No goal provided.")
+            return 2
         display_names = {k: v.display_name for k, v in adapters.items()}
         engine = AutonomousDialogueEngine(session)
 
@@ -406,7 +467,10 @@ def main(argv: list[str] | None = None) -> int:
         return 0 if report.stop_reason != "failed" else 1
 
     if args.subcommand == "debate":
-        topic = " ".join(args.topic)
+        topic = _read_prompt_if_missing(args.topic, label="辩论议题")
+        if not topic:
+            ui.error("No debate topic provided.")
+            return 2
         display_names = {k: v.display_name for k, v in adapters.items()}
         engine = DebateEngine(session)
         report = asyncio.run(

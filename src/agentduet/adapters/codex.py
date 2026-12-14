@@ -18,16 +18,19 @@ from .base import (
 )
 
 
-def _extract_codex_events(raw_stdout: str) -> tuple[str, str | None, str | None, dict[str, Any]]:
+def _extract_codex_events(
+    raw_stdout: str,
+) -> tuple[str, str | None, str | None, dict[str, Any], tuple[int | None, int | None, int | None]]:
     """Parse `codex exec --json` NDJSON event stream.
 
-    Returns (final_text, thread_id, error_message, last_event).
+    Returns (final_text, thread_id, error_message, last_event, usage_tuple).
     """
     messages: list[str] = []
     deltas: list[str] = []
     thread_id: str | None = None
     error_message: str | None = None
     last_event: dict[str, Any] = {}
+    usage_tuple: tuple[int | None, int | None, int | None] = (None, None, None)
     parsed_any = False
 
     for line in raw_stdout.splitlines():
@@ -50,6 +53,18 @@ def _extract_codex_events(raw_stdout: str) -> tuple[str, str | None, str | None,
             thread_id = event["thread_id"]
         elif isinstance(event.get("session_id"), str) and not thread_id:
             thread_id = event["session_id"]
+
+        usage = event.get("usage")
+        if isinstance(usage, dict):
+            inp = usage.get("input_tokens")
+            cached = usage.get("cached_input_tokens")
+            out = usage.get("output_tokens")
+            if isinstance(inp, int) or isinstance(cached, int) or isinstance(out, int):
+                usage_tuple = (
+                    inp if isinstance(inp, int) else usage_tuple[0],
+                    cached if isinstance(cached, int) else usage_tuple[1],
+                    out if isinstance(out, int) else usage_tuple[2],
+                )
 
         if etype in ("error", "turn.failed"):
             err = event.get("error") or event.get("message")
@@ -74,12 +89,12 @@ def _extract_codex_events(raw_stdout: str) -> tuple[str, str | None, str | None,
             messages.append(event["text"])
 
     if messages:
-        return "\n\n".join(messages).strip(), thread_id, error_message, last_event
+        return "\n\n".join(messages).strip(), thread_id, error_message, last_event, usage_tuple
     if deltas:
-        return "".join(deltas).strip(), thread_id, error_message, last_event
+        return "".join(deltas).strip(), thread_id, error_message, last_event, usage_tuple
     if not parsed_any:
-        return raw_stdout.strip(), None, None, {}
-    return "", thread_id, error_message, last_event
+        return raw_stdout.strip(), None, None, {}, usage_tuple
+    return "", thread_id, error_message, last_event, usage_tuple
 
 
 def _item_text(item: dict[str, Any]) -> str:
@@ -179,7 +194,7 @@ class CodexAdapter(AgentAdapter):
         stderr = stderr_b.decode("utf-8", errors="replace").strip()
         duration = time.perf_counter() - started
 
-        text, thread_id, event_error, metadata = _extract_codex_events(stdout)
+        text, thread_id, event_error, metadata, (inp_tok, cached_tok, out_tok) = _extract_codex_events(stdout)
         if thread_id:
             self._native_session_id = thread_id
 
@@ -201,6 +216,9 @@ class CodexAdapter(AgentAdapter):
             session_id=thread_id or self._native_session_id,
             duration_seconds=duration,
             ok=True,
+            input_tokens=inp_tok,
+            cached_input_tokens=cached_tok,
+            output_tokens=out_tok,
             metadata=metadata,
         )
 

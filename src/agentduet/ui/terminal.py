@@ -80,7 +80,11 @@ class TerminalUI:
         label = display_name or response.agent.upper()
         timing = f"{response.duration_seconds:.2f}s"
         sid_hint = f" · {response.session_id[:12]}" if response.session_id else ""
-        title = f"{label}  ({timing}{sid_hint})"
+        cache_hint = ""
+        if response.cache_hit_rate is not None:
+            pct = int(round(response.cache_hit_rate * 100))
+            cache_hint = f" · cache {pct}%"
+        title = f"{label}  ({timing}{sid_hint}{cache_hint})"
 
         if not response.ok:
             if self._rich and self._console:
@@ -260,6 +264,7 @@ class TerminalUI:
             "  /fork [title]             Branch current conversation into a new session\n"
             "  /export <file.md>         Export current transcript to Markdown\n"
             "  /clear                    Clear current session context & native bindings\n"
+            "  /default <agent|both>     Switch default target (gemini | codex | both)\n"
             "  /help                     Show this help\n"
             "  /quit                     Save and exit"
         )

@@ -147,33 +147,26 @@ class DebateEngine:
     ) -> dict[str, str]:
         instructions: dict[str, str] = {}
         for agent in agents:
-            peers = [p for p in agents if p != agent]
+            peers = [p.upper() for p in agents if p != agent]
+            peer_list = ", ".join(peers)
             if phase == "proposal":
                 instructions[agent] = (
                     f"You are {agent.upper()} in Round {round_number} of a structured debate on: {topic}. "
                     "Propose a clear, actionable technical solution with explicit assumptions and trade-offs."
                 )
             elif phase == "critique":
-                peer_blocks = "\n\n".join(
-                    f"Peer {p.upper()} wrote:\n{previous_outputs.get(p, '(no response)')}"
-                    for p in peers
-                )
+                # Peer responses from Round 1 are already injected ONCE by
+                # ContextManager's delta context; do not duplicate them here.
                 instructions[agent] = (
                     f"You are {agent.upper()} in Round {round_number} (Cross-Critique). "
-                    "Directly examine your peer's proposal below. Point out strong ideas, "
-                    "concrete weaknesses, edge cases, and what you would change.\n\n"
-                    f"{peer_blocks}"
+                    f"Directly examine {peer_list}'s proposal in the shared context above. "
+                    "Point out strong ideas, concrete weaknesses, edge cases, and what you would change."
                 )
             else:
-                peer_blocks = "\n\n".join(
-                    f"Peer {p.upper()}'s latest critique:\n{previous_outputs.get(p, '(no response)')}"
-                    for p in peers
-                )
                 instructions[agent] = (
                     f"You are {agent.upper()} in Round {round_number} (Rebuttal & Convergence). "
-                    "Address each critique from your peer, concede where appropriate, "
-                    "propose a merged solution, and list any unresolved disagreements.\n\n"
-                    f"{peer_blocks}"
+                    f"Address each critique from {peer_list} in the shared context above, "
+                    "concede where appropriate, propose a merged solution, and list any unresolved disagreements."
                 )
         return instructions
 

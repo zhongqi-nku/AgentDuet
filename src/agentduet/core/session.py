@@ -67,6 +67,14 @@ class SessionManager:
         exclude_ids = {user_turn.turn_id} if user_turn is not None else set()
         overrides = instruction_overrides or {}
 
+        # Snapshot the highest turn ID visible to this parallel batch BEFORE
+        # appending batch replies, so peers in the same parallel batch will
+        # still see each other's replies on the next turn (zero missed peers,
+        # zero duplicate injection).
+        pre_batch_turn_id = (
+            self.context.turns[-1].turn_id if self.context.turns else 0
+        )
+
         # Snapshot prompts before launching parallel tasks so agents in `both,`
         # see the exact same prior shared context and run concurrently.
         prompts: dict[str, str] = {}
@@ -116,9 +124,10 @@ class SessionManager:
                     resp.text,
                     metadata={"duration_seconds": round(resp.duration_seconds, 3)},
                 )
+                synced_to = pre_batch_turn_id if len(valid_targets) > 1 else turn.turn_id
                 self.context.mark_agent_synced(
                     resp.agent,
-                    up_to_turn_id=turn.turn_id,
+                    up_to_turn_id=synced_to,
                     native_session_id=resp.session_id,
                 )
 

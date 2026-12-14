@@ -24,8 +24,12 @@ def test_three_round_debate_cross_references_peers(tmp_path: Path):
     assert "Debate Synthesis" in report.synthesis
     assert "GEMINI" in report.synthesis and "CODEX" in report.synthesis
 
-    # Round 2 critique prompt sent to Gemini must include Codex's Round 1 output.
-    assert "Peer CODEX wrote:" in gemini.received_prompts[1]
-    assert "Peer GEMINI wrote:" in codex.received_prompts[1]
-    # Round 3 rebuttal prompt must include Round 2 critique.
-    assert "Peer CODEX's latest critique:" in gemini.received_prompts[2]
+    # Round 2 critique prompt sent to Gemini must include Codex's Round 1 output
+    # ONCE via ContextManager delta (no double injection!).
+    codex_r1 = report.rounds[0].responses[1].text
+    gemini_r1 = report.rounds[0].responses[0].text
+    assert gemini.received_prompts[1].count(codex_r1) == 1
+    assert codex.received_prompts[1].count(gemini_r1) == 1
+    # Round 3 rebuttal prompt must include Codex's Round 2 critique ONCE.
+    codex_r2 = report.rounds[1].responses[1].text
+    assert gemini.received_prompts[2].count(codex_r2) == 1

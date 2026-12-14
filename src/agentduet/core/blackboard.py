@@ -118,6 +118,52 @@ class SharedBlackboard:
             lines.append(f"**Current Draft**: {self.draft_summary}")
         return "\n".join(lines)
 
+    def render_delta(
+        self,
+        *,
+        seen_agreed: list[str],
+        seen_open_issues: list[str],
+        seen_draft: str,
+        seen_user_decisions: list[str],
+    ) -> str:
+        """Render only what changed on the blackboard since this agent's last turn.
+
+        Keeps follow-up prompts short and append-only for maximum KV cache reuse.
+        """
+        lines: list[str] = []
+        new_decisions = [d for d in self.user_decisions if d not in seen_user_decisions]
+        if new_decisions:
+            lines.append("**New User Decisions (Binding)**:")
+            lines.extend(f"- {d}" for d in new_decisions)
+
+        new_agreed = [a for a in self.agreed if a not in seen_agreed]
+        if new_agreed:
+            lines.append("**Newly Locked Agreed Decisions**:")
+            lines.extend(f"- {a}" for a in new_agreed)
+
+        if self.open_issues != seen_open_issues:
+            if self.open_issues:
+                lines.append("**Current Open Issues**:")
+                lines.extend(f"- {item}" for item in self.open_issues)
+            else:
+                lines.append("**Current Open Issues**: (none — ready to converge if satisfied)")
+
+        if self.draft_summary and self.draft_summary != seen_draft:
+            lines.append(f"**Updated Draft**: {self.draft_summary}")
+
+        if not lines:
+            return "(No blackboard changes since your last turn.)"
+        return "### Blackboard Delta\n" + "\n".join(lines)
+
+    def snapshot(self) -> tuple[list[str], list[str], str, list[str]]:
+        """Capture immutable copies of fields for delta calculation."""
+        return (
+            list(self.agreed),
+            list(self.open_issues),
+            self.draft_summary,
+            list(self.user_decisions),
+        )
+
     def to_dict(self) -> dict[str, Any]:
         return asdict(self)
 

@@ -63,7 +63,16 @@ class AgentResponse:
     duration_seconds: float = 0.0
     ok: bool = True
     error: str | None = None
+    input_tokens: int | None = None
+    cached_input_tokens: int | None = None
+    output_tokens: int | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+
+    @property
+    def cache_hit_rate(self) -> float | None:
+        if not self.input_tokens or self.cached_input_tokens is None:
+            return None
+        return max(0.0, min(1.0, self.cached_input_tokens / self.input_tokens))
 
 
 class AgentAdapter(ABC):

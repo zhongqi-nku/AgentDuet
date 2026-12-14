@@ -107,6 +107,10 @@ class AutonomousDialogueEngine:
         latest_status: dict[str, str] = {}
         last_peer_message: tuple[str, str] | None = None
         last_fingerprints: dict[str, str] = {}
+        # Track per-agent priming & blackboard snapshot so static rules + full
+        # blackboard are sent only ONCE per native session (maximizing KV cache).
+        primed_agents: set[str] = set()
+        seen_snapshots: dict[str, tuple[list[str], list[str], str, list[str]]] = {}
         stagnant_steps = 0
         consecutive_failures = 0
 
@@ -117,6 +121,8 @@ class AutonomousDialogueEngine:
             if on_turn_start:
                 on_turn_start(step, speaker, role)
 
+            mem = self.session.context.ensure_agent(speaker)
+            is_primed = speaker in primed_agents and bool(mem.native_session_id)
             prompt = self._build_turn_prompt(
                 speaker=speaker,
                 role=role,
@@ -125,6 +131,8 @@ class AutonomousDialogueEngine:
                 mode=mode,
                 blackboard=blackboard,
                 last_peer_message=last_peer_message,
+                is_primed=is_primed,
+                seen_snapshot=seen_snapshots.get(speaker),
             )
 
             resp = await self._invoke_agent(speaker, prompt)
@@ -166,6 +174,9 @@ class AutonomousDialogueEngine:
                 up_to_turn_id=recorded.turn_id,
                 native_session_id=resp.session_id,
             )
+            if resp.session_id or mem.native_session_id:
+                primed_agents.add(speaker)
+            seen_snapshots[speaker] = blackboard.snapshot()
 
             auto_turn = AutonomousTurn(
                 turn_number=step,
@@ -177,6 +188,9 @@ class AutonomousDialogueEngine:
                     session_id=resp.session_id,
                     duration_seconds=resp.duration_seconds,
                     ok=True,
+                    input_tokens=resp.input_tokens,
+                    cached_input_tokens=resp.cached_input_tokens,
+                    output_tokens=resp.output_tokens,
                     metadata=resp.metadata,
                 ),
                 clean_text=clean_text or resp.text,
@@ -312,7 +326,37 @@ class AutonomousDialogueEngine:
         mode: str,
         blackboard: SharedBlackboard,
         last_peer_message: tuple[str, str] | None,
+        is_primed: bool = False,
+        seen_snapshot: tuple[list[str], list[str], str, list[str]] | None = None,
     ) -> str:
+        # Warm native session path: append ONLY delta blackboard + latest peer
+        # message + concise turn cue so static prefix stays 100% cached!
+        if is_primed and seen_snapshot is not None:
+            s_agreed, s_open, s_draft, s_decisions = seen_snapshot
+            delta_block = blackboard.render_delta(
+                seen_agreed=s_agreed,
+                seen_open_issues=s_open,
+                seen_draft=s_draft,
+                seen_user_decisions=s_decisions,
+            )
+            sections = [
+                f"[Autonomous Dialogue · Turn {step}/{max_turns}]",
+                delta_block,
+            ]
+            if last_peer_message is not None:
+                peer_name, peer_text = last_peer_message
+                sections.append(f"[Latest Message From {peer_name.upper()}]\n{peer_text}")
+            cue = (
+                "Respond concisely to your peer's latest message, resolve remaining open issues, "
+                "and append the updated `agentduet_state` JSON block."
+            )
+            if step == max_turns:
+                cue += " Final turn budget—deliver your clearest converged summary."
+            sections.append(f"[Turn Instruction]\n{cue}")
+            return "\n\n".join(sections)
+
+        # First turn for this agent (cold prefix): send static Role, Goal,
+        # full Blackboard, and schema rules ONCE so they lock into KV cache.
         sections = [
             f"[Autonomous Dialogue · Turn {step}/{max_turns}]",
             f"You are {speaker.upper()} acting as **{role}**.",

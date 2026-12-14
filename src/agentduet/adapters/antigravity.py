@@ -76,6 +76,30 @@ def _extract_session_id(obj: dict[str, Any]) -> str | None:
     return None
 
 
+def _extract_usage(obj: dict[str, Any]) -> tuple[int | None, int | None, int | None]:
+    """Extract (input_tokens, cached_input_tokens, output_tokens) from CLI JSON."""
+    usage = obj.get("usage") or obj.get("usageMetadata") or obj.get("stats") or obj
+    if not isinstance(usage, dict):
+        return None, None, None
+
+    def _first_int(*keys: str) -> int | None:
+        for k in keys:
+            val = usage.get(k)
+            if isinstance(val, int) and not isinstance(val, bool):
+                return val
+        return None
+
+    inp = _first_int("input_tokens", "prompt_tokens", "promptTokenCount")
+    cached = _first_int(
+        "cached_input_tokens",
+        "cache_read_input_tokens",
+        "cachedContentTokenCount",
+        "cached_tokens",
+    )
+    out = _first_int("output_tokens", "completion_tokens", "candidatesTokenCount")
+    return inp, cached, out
+
+
 def _extract_text_from_dict(obj: dict[str, Any]) -> str:
     for key in ("result", "response", "text", "content", "delta", "output"):
         val = obj.get(key)
@@ -195,6 +219,7 @@ class AntigravityAdapter(AgentAdapter):
         text, native_sid, metadata = _extract_agy_payload(stdout)
         if native_sid:
             self._native_session_id = native_sid
+        inp_tok, cached_tok, out_tok = _extract_usage(metadata)
 
         return AgentResponse(
             agent=self.name,
@@ -202,6 +227,9 @@ class AntigravityAdapter(AgentAdapter):
             session_id=native_sid or self._native_session_id,
             duration_seconds=duration,
             ok=True,
+            input_tokens=inp_tok,
+            cached_input_tokens=cached_tok,
+            output_tokens=out_tok,
             metadata=metadata,
         )
 

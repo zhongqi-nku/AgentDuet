@@ -159,9 +159,10 @@ class ContextManager:
                 and t.speaker != agent
             ]
         else:
-            relevant = [
-                t for t in self.turns if t.turn_id not in excluded
-            ][-self.max_shared_turns :]
+            # Append-only prefix stability: do NOT slice with a per-turn rolling
+            # window (which invalidates KV prompt cache every single turn).
+            # Keep all uncompacted turns in exact order until chunked compact().
+            relevant = [t for t in self.turns if t.turn_id not in excluded]
 
         sections: list[str] = []
 
